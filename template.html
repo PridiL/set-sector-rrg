@@ -8,6 +8,12 @@
   :root {
     --bg: #0b0c0e; --panel: #131519; --line: #2a2d33; --grid: #23262b; --text: #e6e6e6; --muted: #9aa0a6;
     --lead: #4ade80; --weak: #facc15; --lag: #f87171; --impr: #60a5fa;
+    --chartbg: #000; --tipbg: #1b1e23; --tipline: #3a3e45; --rowhl: #171a1f; --pilltext: #000;
+  }
+  [data-theme=light] {
+    --bg: #ffffff; --panel: #f4f5f7; --line: #d5d8dd; --grid: #e6e8eb; --text: #1a1c1f; --muted: #5f6670;
+    --lead: #16a34a; --weak: #b8860b; --lag: #dc2626; --impr: #2563eb;
+    --chartbg: #fff; --tipbg: #fff; --tipline: #c9cdd3; --rowhl: #f1f3f5; --pilltext: #fff;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -24,11 +30,12 @@
   .bar .date { color: var(--text); font-weight: 600; min-width: 92px; font-variant-numeric: tabular-nums; }
   .bar button { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px;
                 padding: 3px 9px; cursor: pointer; font-size: 13px; }
+  .bar .save { margin-left: auto; font-weight: 600; padding: 4px 12px; }
   .bar button:disabled { opacity: .35; cursor: default; }
-  .chart { background: #000; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .chart { background: var(--chartbg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   svg { display: block; width: 100%; height: auto; }
   svg text { font-family: inherit; }
-  .tip { position: fixed; pointer-events: none; background: #1b1e23; border: 1px solid #3a3e45; border-radius: 6px;
+  .tip { position: fixed; pointer-events: none; background: var(--tipbg); border: 1px solid var(--tipline); color: var(--text); border-radius: 6px;
          padding: 7px 10px; font-size: 12.5px; display: none; z-index: 9; white-space: nowrap; }
   .tip b { font-size: 13px; }
   table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -36,9 +43,9 @@
   th { color: var(--muted); font-weight: 500; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--bg); }
   th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
   tbody tr { cursor: pointer; }
-  tbody tr:hover, tbody tr.hl { background: #171a1f; }
+  tbody tr:hover, tbody tr.hl { background: var(--rowhl); }
   tr.off td { opacity: .35; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 12px; font-weight: 600; color: #000; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 12px; font-weight: 600; color: var(--pilltext); }
   .up { color: var(--lead); } .dn { color: var(--lag); }
   .code { color: var(--muted); font-size: 12px; margin-left: 6px; }
   .notes { color: var(--muted); font-size: 12.5px; margin-top: 18px; max-width: 900px; }
@@ -60,6 +67,9 @@
     <label>Tail
       <select id="tail"></select> sessions</label>
     <label><input type="checkbox" id="all"> All SET sectors (+10)</label>
+    <label>Background
+      <select id="theme"><option value="dark">Black</option><option value="light">White</option></select></label>
+    <button id="png" class="save" title="Download the chart as a PNG image">Save as PNG</button>
   </div>
 
   <div class="chart"><svg id="rrg" viewBox="0 0 1260 740" role="img" aria-label="Relative Rotation Graph of SET sectors"></svg></div>
@@ -95,8 +105,15 @@ const SHORT = {PETRO:"Petrochem & Chem", AGRI:"Agribusiness", ETRON:"Electronic 
   PF_REIT:"Prop Fund & REITs", MEDIA:"Media & Publishing", PROF:"Professional Svcs", FASHION:"Fashion",
   HOME:"Home & Office", PERSON:"Personal & Pharma", IMM:"Ind Materials & Mach", PAPER:"Paper & Printing",
   STEEL:"Steel & Metal"};
-const QC = {Leading:"var(--lead)", Weakening:"var(--weak)", Lagging:"var(--lag)", Improving:"var(--impr)"};
-const QHEX = {Leading:"#4ade80", Weakening:"#facc15", Lagging:"#f87171", Improving:"#60a5fa"};
+const THEMES = {
+  dark:  {q: {Leading:"#4ade80", Weakening:"#facc15", Lagging:"#f87171", Improving:"#60a5fa"},
+          bg:"#000000", grid:"#2b2e33", axis:"#8a8f96", tick:"#b8bcc2", label:"#d0d3d8", tint:0.07, edge:"#000000",
+          title:"#e6e6e6", sub:"#9aa0a6"},
+  light: {q: {Leading:"#16a34a", Weakening:"#b8860b", Lagging:"#dc2626", Improving:"#2563eb"},
+          bg:"#ffffff", grid:"#e3e5e8", axis:"#6b7280", tick:"#4b5563", label:"#374151", tint:0.08, edge:"#ffffff",
+          title:"#111111", sub:"#555555"}};
+const FONT = '-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+let TH = THEMES.dark, QHEX = TH.q;
 const QORD = {Improving:1, Leading:2, Weakening:3, Lagging:4};
 const $ = id => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
@@ -121,6 +138,8 @@ function rows() {
 function draw() {
   const svg = $("rrg"); svg.innerHTML = "";
   const W = 1260, H = 740, L = 70, R = 30, T = 40, B = 60;
+  svg.setAttribute("font-family", FONT);
+  el("rect", {x: 0, y: 0, width: W, height: H, fill: TH.bg}, svg);
   const all = rows(), vis = all.filter(r => !state.hidden.has(r.c));
   let xs = [100], ys = [100];
   vis.forEach(r => r.tail.forEach(([a, b]) => { xs.push(a); ys.push(b); }));
@@ -133,30 +152,30 @@ function draw() {
   const tint = [["Improving", x0, 100, 100, y1], ["Leading", 100, x1, 100, y1],
                 ["Lagging", x0, 100, y0, 100], ["Weakening", 100, x1, y0, 100]];
   tint.forEach(([q, a, b, c, d]) => el("rect", {x: X(a), y: Y(d), width: X(b) - X(a), height: Y(c) - Y(d),
-    fill: QHEX[q], "fill-opacity": 0.07}, svg));
+    fill: QHEX[q], "fill-opacity": TH.tint}, svg));
   // grid + ticks
   const step = (sx > 4 || sy > 4) ? 1 : 0.5;
   for (let v = Math.ceil(x0 / step) * step; v <= x1 + 1e-9; v += step) {
-    el("line", {x1: X(v), x2: X(v), y1: T, y2: H - B, stroke: "#2b2e33", "stroke-width": 1}, svg);
-    const t = el("text", {x: X(v), y: H - B + 20, fill: "#b8bcc2", "font-size": 13, "text-anchor": "middle"}, svg);
+    el("line", {x1: X(v), x2: X(v), y1: T, y2: H - B, stroke: TH.grid, "stroke-width": 1}, svg);
+    const t = el("text", {x: X(v), y: H - B + 20, fill: TH.tick, "font-size": 13, "text-anchor": "middle"}, svg);
     t.textContent = +v.toFixed(1);
   }
   for (let v = Math.ceil(y0 / step) * step; v <= y1 + 1e-9; v += step) {
-    el("line", {x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "#2b2e33", "stroke-width": 1}, svg);
-    const t = el("text", {x: L - 10, y: Y(v) + 4, fill: "#b8bcc2", "font-size": 13, "text-anchor": "end"}, svg);
+    el("line", {x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: TH.grid, "stroke-width": 1}, svg);
+    const t = el("text", {x: L - 10, y: Y(v) + 4, fill: TH.tick, "font-size": 13, "text-anchor": "end"}, svg);
     t.textContent = +v.toFixed(1);
   }
-  el("line", {x1: X(100), x2: X(100), y1: T, y2: H - B, stroke: "#8a8f96", "stroke-width": 1.2}, svg);
-  el("line", {x1: L, x2: W - R, y1: Y(100), y2: Y(100), stroke: "#8a8f96", "stroke-width": 1.2}, svg);
-  el("rect", {x: L, y: T, width: W - L - R, height: H - T - B, fill: "none", stroke: "#8a8f96"}, svg);
+  el("line", {x1: X(100), x2: X(100), y1: T, y2: H - B, stroke: TH.axis, "stroke-width": 1.2}, svg);
+  el("line", {x1: L, x2: W - R, y1: Y(100), y2: Y(100), stroke: TH.axis, "stroke-width": 1.2}, svg);
+  el("rect", {x: L, y: T, width: W - L - R, height: H - T - B, fill: "none", stroke: TH.axis}, svg);
   // quadrant names
   [["Improving", L + 8, T - 12, "start"], ["Leading", W - R - 8, T - 12, "end"],
    ["Lagging", L + 8, H - B + 42, "start"], ["Weakening", W - R - 8, H - B + 42, "end"]].forEach(([q, x, y, a]) => {
     const t = el("text", {x, y, fill: QHEX[q], "font-size": 18, "text-anchor": a, "font-weight": 600, opacity: .9}, svg);
     t.textContent = q; });
-  const ax = el("text", {x: (L + W - R) / 2, y: H - 8, fill: "#d0d3d8", "font-size": 14, "text-anchor": "middle"}, svg);
+  const ax = el("text", {x: (L + W - R) / 2, y: H - 8, fill: TH.label, "font-size": 14, "text-anchor": "middle"}, svg);
   ax.textContent = "RS-Ratio";
-  const ay = el("text", {x: 0, y: 0, fill: "#d0d3d8", "font-size": 14, "text-anchor": "middle",
+  const ay = el("text", {x: 0, y: 0, fill: TH.label, "font-size": 14, "text-anchor": "middle",
     transform: `translate(18 ${(T + H - B) / 2}) rotate(-90)`}, svg);
   ay.textContent = "RS-Momentum";
 
@@ -168,7 +187,7 @@ function draw() {
     el("polyline", {points: pts, fill: "none", stroke: col, "stroke-width": state.hl === r.c ? 2.4 : 1.5}, g);
     r.tail.slice(0, -1).forEach(([a, b]) => el("circle", {cx: X(a), cy: Y(b), r: 2.6, fill: col}, g));
     const hx = X(r.x), hy = Y(r.y);
-    el("rect", {x: hx - 6, y: hy - 6, width: 12, height: 12, fill: col, stroke: "#000", "stroke-width": 1}, g);
+    el("rect", {x: hx - 6, y: hy - 6, width: 12, height: 12, fill: col, stroke: TH.edge, "stroke-width": 1}, g);
     g.addEventListener("mousemove", e => tip(e, r));
     g.addEventListener("mouseleave", () => $("tip").style.display = "none");
     g.addEventListener("click", () => { state.hl = state.hl === r.c ? null : r.c; draw(); table(); });
@@ -250,6 +269,40 @@ $("all").onchange = e => { state.all = e.target.checked; render(); };
 document.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
   const k = th.dataset.k; state.sort = {k, dir: state.sort.k === k ? -state.sort.dir : (k === "n" || k === "q" ? 1 : -1)};
   table(); }));
+function setTheme(t) {
+  if (!THEMES[t]) t = "dark";
+  TH = THEMES[t]; QHEX = TH.q; $("theme").value = t;
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("rrg-theme", t); } catch (e) {}
+}
+$("theme").onchange = e => { setTheme(e.target.value); render(); };
+
+function savePng() {
+  const svg = $("rrg").cloneNode(true), W = 1260, H = 740, HEAD = 70, FOOT = 26, S = 2;
+  svg.setAttribute("xmlns", NS); svg.setAttribute("width", W); svg.setAttribute("height", H);
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement("canvas"); cv.width = W * S; cv.height = (HEAD + H + FOOT) * S;
+    const g = cv.getContext("2d"); g.scale(S, S);
+    g.fillStyle = TH.bg; g.fillRect(0, 0, W, HEAD + H + FOOT);
+    g.fillStyle = TH.title; g.font = `600 22px ${FONT}`; g.fillText("SET Sector Relative Rotation Graph", 24, 34);
+    g.fillStyle = TH.sub; g.font = `14px ${FONT}`;
+    g.fillText(`Daily · benchmark SET Index · as of ${fmtDate(DATA.dates[state.day])} close · tail ${state.tail} session${state.tail > 1 ? "s" : ""}`, 24, 57);
+    g.drawImage(img, 0, HEAD, W, H);
+    g.font = `12px ${FONT}`; g.textAlign = "right";
+    g.fillText("Data: TradingView · RS-Ratio / RS-Momentum z-score replication (60/10)", W - 24, HEAD + H + 18);
+    cv.toBlob(b => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(b); a.download = `SET_Sector_RRG_${DATA.dates[state.day]}_${$("theme").value === "light" ? "white" : "black"}.png`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }, "image/png");
+  };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+}
+$("png").onclick = savePng;
+let saved = "dark"; try { saved = localStorage.getItem("rrg-theme") || "dark"; } catch (e) {}
+setTheme(saved);
+
 document.addEventListener("keydown", e => { if (e.key === "ArrowLeft") $("prev").click(); if (e.key === "ArrowRight") $("next").click(); });
 render();
 </script>
