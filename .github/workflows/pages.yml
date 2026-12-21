@@ -1,0 +1,54 @@
+name: pages
+
+# Weekday 06:00 Bangkok rebuild of the SET sector RRG (previous trading day's close).
+#  - workflow_dispatch: the punctual 06:00 trigger from cron-job.org (GitHub's own cron runs late here)
+#  - schedule: 06:20 Bangkok Mon-Fri fallback; rebuilding the same data again is harmless
+#  - push: republish after a code/template change
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 23 * * 0-4"   # 23:20 UTC Sun-Thu = 06:20 Bangkok Mon-Fri
+  push:
+    branches: [main]
+    paths: [build.py, tvfeed.py, template.html, .github/workflows/pages.yml]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Bangkok
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install websockets pandas
+      - name: Build from TradingView
+        run: |
+          for i in 1 2 3 4; do
+            python build.py _site && break
+            if [ "$i" = 4 ]; then exit 1; fi
+            echo "build failed - retrying in 120 s"; sleep 120
+          done
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

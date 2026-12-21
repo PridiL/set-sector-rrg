@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SET Sector RRG</title>
+<style>
+  :root {
+    --bg: #0b0c0e; --panel: #131519; --line: #2a2d33; --grid: #23262b; --text: #e6e6e6; --muted: #9aa0a6;
+    --lead: #4ade80; --weak: #facc15; --lag: #f87171; --impr: #60a5fa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 18px 20px 40px; }
+  h1 { font-size: 20px; margin: 0 0 2px; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .sub b { color: var(--text); font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin: 14px 0 10px;
+         padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .bar label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .bar input[type=range] { width: 260px; accent-color: #9aa0a6; }
+  .bar select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }
+  .bar .date { color: var(--text); font-weight: 600; min-width: 92px; font-variant-numeric: tabular-nums; }
+  .bar button { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px;
+                padding: 3px 9px; cursor: pointer; font-size: 13px; }
+  .bar button:disabled { opacity: .35; cursor: default; }
+  .chart { background: #000; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  svg { display: block; width: 100%; height: auto; }
+  svg text { font-family: inherit; }
+  .tip { position: fixed; pointer-events: none; background: #1b1e23; border: 1px solid #3a3e45; border-radius: 6px;
+         padding: 7px 10px; font-size: 12.5px; display: none; z-index: 9; white-space: nowrap; }
+  .tip b { font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: right; }
+  th { color: var(--muted); font-weight: 500; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--bg); }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover, tbody tr.hl { background: #171a1f; }
+  tr.off td { opacity: .35; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 12px; font-weight: 600; color: #000; }
+  .up { color: var(--lead); } .dn { color: var(--lag); }
+  .code { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .notes { color: var(--muted); font-size: 12.5px; margin-top: 18px; max-width: 900px; }
+  .notes p { margin: 6px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SET Sector Relative Rotation Graph</h1>
+  <div class="sub">Daily closes from TradingView &middot; benchmark <b>SET Index</b> &middot;
+    as of <b id="asof"></b> close &middot; updated <span id="built"></span> (Bangkok)</div>
+
+  <div class="bar">
+    <label>As of
+      <button id="prev" title="Previous session">&#8249;</button>
+      <input type="range" id="day">
+      <button id="next" title="Next session">&#8250;</button>
+      <span class="date" id="dayLabel"></span></label>
+    <label>Tail
+      <select id="tail"></select> sessions</label>
+    <label><input type="checkbox" id="all"> All SET sectors (+10)</label>
+  </div>
+
+  <div class="chart"><svg id="rrg" viewBox="0 0 1260 740" role="img" aria-label="Relative Rotation Graph of SET sectors"></svg></div>
+  <div class="tip" id="tip"></div>
+
+  <table id="tbl">
+    <thead><tr>
+      <th data-k="n">Sector</th><th data-k="q">Quadrant</th><th data-k="x">RS-Ratio</th><th data-k="y">RS-Momentum</th>
+      <th data-k="dx">&Delta; Ratio</th><th data-k="dy">&Delta; Mom</th><th data-k="close">Close</th><th data-k="chg">1D %</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <div class="notes">
+    <p><b>How to read it.</b> Right of 100 = the sector is outperforming the SET Index (RS-Ratio); above 100 = that relative
+      trend is gaining strength (RS-Momentum). Sectors usually rotate clockwise: Improving &rarr; Leading &rarr; Weakening &rarr; Lagging.
+      The square is the latest close; the line behind it is the tail (&Delta; columns = change over the tail).</p>
+    <p><b>Method.</b> RS = 100 &times; sector index / SET Index. RS-Ratio = 100 + z-score of RS over <span class="w"></span> sessions;
+      RS-Momentum = 100 + z-score of the <span class="r"></span>-session change in RS-Ratio, over <span class="w"></span> sessions.
+      This is a widely used replication of the JdK indicators (the original formula is proprietary), so positions are close to,
+      but not identical with, Bloomberg's RRG.</p>
+    <p><b>Data.</b> SET sector indices (SET:AGRI, SET:BANK, &hellip;) and SET:SET, daily closes from TradingView, finished sessions only.
+      Rebuilt every weekday at 06:00 Bangkok with the previous trading day's close. Not investment advice.</p>
+  </div>
+</div>
+
+<script>
+const DATA = /*DATA*/null;
+const SHORT = {PETRO:"Petrochem & Chem", AGRI:"Agribusiness", ETRON:"Electronic Comp", CONS:"Constr Services",
+  CONMAT:"Constr Materials", AUTO:"Automotive", FOOD:"Food & Beverage", TOURISM:"Tourism & Leisure",
+  ENERG:"Energy & Utilities", INSUR:"Insurance", ICT:"Info & Comm Tech", PKG:"Packaging", FIN:"Finance & Securities",
+  TRANS:"Trans & Logistics", BANK:"Banking", HELTH:"Health Care", COMM:"Commerce", PROP:"Property Dev",
+  PF_REIT:"Prop Fund & REITs", MEDIA:"Media & Publishing", PROF:"Professional Svcs", FASHION:"Fashion",
+  HOME:"Home & Office", PERSON:"Personal & Pharma", IMM:"Ind Materials & Mach", PAPER:"Paper & Printing",
+  STEEL:"Steel & Metal"};
+const QC = {Leading:"var(--lead)", Weakening:"var(--weak)", Lagging:"var(--lag)", Improving:"var(--impr)"};
+const QHEX = {Leading:"#4ade80", Weakening:"#facc15", Lagging:"#f87171", Improving:"#60a5fa"};
+const QORD = {Improving:1, Leading:2, Weakening:3, Lagging:4};
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const N = DATA.dates.length;
+const state = {day: N - 1, tail: DATA.tail, all: false, hidden: new Set(), hl: null, sort: {k: "q", dir: 1}};
+
+const quad = (x, y) => x >= 100 ? (y >= 100 ? "Leading" : "Weakening") : (y >= 100 ? "Improving" : "Lagging");
+const fmtDate = s => new Date(s + "T00:00:00").toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric"});
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+
+function rows() {
+  const d = state.day;
+  return DATA.sectors.filter(s => state.all || s.g === "main").map(s => {
+    const head = s.p[d]; if (!head) return null;
+    const tail = []; for (let i = d - state.tail; i <= d; i++) if (i >= 0 && s.p[i]) tail.push(s.p[i]);
+    const [x, y] = head, [x0, y0] = tail[0];
+    return {s, c: s.c, n: s.n, x, y, q: quad(x, y), tail, dx: x - x0, dy: y - y0, close: s.close[d], chg: s.chg[d]};
+  }).filter(Boolean);
+}
+
+function draw() {
+  const svg = $("rrg"); svg.innerHTML = "";
+  const W = 1260, H = 740, L = 70, R = 30, T = 40, B = 60;
+  const all = rows(), vis = all.filter(r => !state.hidden.has(r.c));
+  let xs = [100], ys = [100];
+  vis.forEach(r => r.tail.forEach(([a, b]) => { xs.push(a); ys.push(b); }));
+  const pad = v => Math.max(...v.map(t => Math.abs(t - 100))) + 0.35;
+  const sx = Math.max(1, Math.ceil(pad(xs) * 2) / 2), sy = Math.max(1, Math.ceil(pad(ys) * 2) / 2);
+  const x0 = 100 - sx, x1 = 100 + sx, y0 = 100 - sy, y1 = 100 + sy;
+  const X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
+
+  // quadrant tints
+  const tint = [["Improving", x0, 100, 100, y1], ["Leading", 100, x1, 100, y1],
+                ["Lagging", x0, 100, y0, 100], ["Weakening", 100, x1, y0, 100]];
+  tint.forEach(([q, a, b, c, d]) => el("rect", {x: X(a), y: Y(d), width: X(b) - X(a), height: Y(c) - Y(d),
+    fill: QHEX[q], "fill-opacity": 0.07}, svg));
+  // grid + ticks
+  const step = (sx > 4 || sy > 4) ? 1 : 0.5;
+  for (let v = Math.ceil(x0 / step) * step; v <= x1 + 1e-9; v += step) {
+    el("line", {x1: X(v), x2: X(v), y1: T, y2: H - B, stroke: "#2b2e33", "stroke-width": 1}, svg);
+    const t = el("text", {x: X(v), y: H - B + 20, fill: "#b8bcc2", "font-size": 13, "text-anchor": "middle"}, svg);
+    t.textContent = +v.toFixed(1);
+  }
+  for (let v = Math.ceil(y0 / step) * step; v <= y1 + 1e-9; v += step) {
+    el("line", {x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "#2b2e33", "stroke-width": 1}, svg);
+    const t = el("text", {x: L - 10, y: Y(v) + 4, fill: "#b8bcc2", "font-size": 13, "text-anchor": "end"}, svg);
+    t.textContent = +v.toFixed(1);
+  }
+  el("line", {x1: X(100), x2: X(100), y1: T, y2: H - B, stroke: "#8a8f96", "stroke-width": 1.2}, svg);
+  el("line", {x1: L, x2: W - R, y1: Y(100), y2: Y(100), stroke: "#8a8f96", "stroke-width": 1.2}, svg);
+  el("rect", {x: L, y: T, width: W - L - R, height: H - T - B, fill: "none", stroke: "#8a8f96"}, svg);
+  // quadrant names
+  [["Improving", L + 8, T - 12, "start"], ["Leading", W - R - 8, T - 12, "end"],
+   ["Lagging", L + 8, H - B + 42, "start"], ["Weakening", W - R - 8, H - B + 42, "end"]].forEach(([q, x, y, a]) => {
+    const t = el("text", {x, y, fill: QHEX[q], "font-size": 18, "text-anchor": a, "font-weight": 600, opacity: .9}, svg);
+    t.textContent = q; });
+  const ax = el("text", {x: (L + W - R) / 2, y: H - 8, fill: "#d0d3d8", "font-size": 14, "text-anchor": "middle"}, svg);
+  ax.textContent = "RS-Ratio";
+  const ay = el("text", {x: 0, y: 0, fill: "#d0d3d8", "font-size": 14, "text-anchor": "middle",
+    transform: `translate(18 ${(T + H - B) / 2}) rotate(-90)`}, svg);
+  ay.textContent = "RS-Momentum";
+
+  // tails + heads
+  const labels = [];
+  vis.forEach(r => {
+    const col = QHEX[r.q], dim = state.hl && state.hl !== r.c, g = el("g", {opacity: dim ? 0.18 : 1, cursor: "pointer"}, svg);
+    const pts = r.tail.map(([a, b]) => `${X(a).toFixed(1)},${Y(b).toFixed(1)}`).join(" ");
+    el("polyline", {points: pts, fill: "none", stroke: col, "stroke-width": state.hl === r.c ? 2.4 : 1.5}, g);
+    r.tail.slice(0, -1).forEach(([a, b]) => el("circle", {cx: X(a), cy: Y(b), r: 2.6, fill: col}, g));
+    const hx = X(r.x), hy = Y(r.y);
+    el("rect", {x: hx - 6, y: hy - 6, width: 12, height: 12, fill: col, stroke: "#000", "stroke-width": 1}, g);
+    g.addEventListener("mousemove", e => tip(e, r));
+    g.addEventListener("mouseleave", () => $("tip").style.display = "none");
+    g.addEventListener("click", () => { state.hl = state.hl === r.c ? null : r.c; draw(); table(); });
+    labels.push({r, hx, hy, col, g});
+  });
+  // labels: below the head, nudged to avoid overlaps
+  const boxes = [];
+  labels.sort((a, b) => a.hy - b.hy).forEach(({r, hx, hy, col, g}) => {
+    const txt = (SHORT[r.c] || r.n).toUpperCase(), w = txt.length * 7.1 + 4, h = 15;
+    const cands = [[0, 22], [0, -14], [w / 2 + 12, 5], [-w / 2 - 12, 5], [0, 36], [0, -28], [w / 2 + 12, 20], [-w / 2 - 12, 20]];
+    let pick = cands[0];
+    for (const [dx, dy] of cands) {
+      const bx = hx + dx - w / 2, by = hy + dy - h + 3;
+      const hit = boxes.some(b => bx < b.x + b.w && bx + w > b.x && by < b.y + b.h && by + h > b.y) ||
+                  bx < L || bx + w > W - R;
+      if (!hit) { pick = [dx, dy]; break; }
+    }
+    const bx = hx + pick[0] - w / 2, by = hy + pick[1] - h + 3;
+    boxes.push({x: bx, y: by, w, h});
+    const t = el("text", {x: hx + pick[0], y: hy + pick[1], fill: col, "font-size": 12.5, "text-anchor": "middle"}, g);
+    t.textContent = txt;
+  });
+}
+
+function tip(e, r) {
+  const t = $("tip");
+  t.innerHTML = `<b>${r.n}</b> <span class="code">SET:${r.c}</span><br>` +
+    `<span class="pill" style="background:${QHEX[r.q]}">${r.q}</span><br>` +
+    `RS-Ratio ${r.x.toFixed(2)} &middot; RS-Momentum ${r.y.toFixed(2)}<br>` +
+    `Close ${r.close.toLocaleString("en-US", {minimumFractionDigits: 2})} &middot; ` +
+    `<span class="${r.chg >= 0 ? "up" : "dn"}">${r.chg >= 0 ? "+" : ""}${r.chg.toFixed(2)}%</span>`;
+  t.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8);
+  t.style.left = x + "px"; t.style.top = (e.clientY + 14) + "px";
+}
+
+function table() {
+  const {k, dir} = state.sort;
+  const val = r => k === "q" ? QORD[r.q] * 1000 - r.x : k === "n" ? r.n : r[k];
+  const rs = rows().sort((a, b) => { const A = val(a), B = val(b);
+    return (typeof A === "string" ? A.localeCompare(B) : A - B) * dir; });
+  const f = (v, d = 2) => v.toFixed(d), sg = v => (v >= 0 ? "+" : "") + v.toFixed(2);
+  $("tbl").querySelector("tbody").innerHTML = rs.map(r =>
+    `<tr data-c="${r.c}" class="${state.hidden.has(r.c) ? "off" : ""} ${state.hl === r.c ? "hl" : ""}">
+      <td>${r.n}<span class="code">${r.c}</span></td>
+      <td><span class="pill" style="background:${QHEX[r.q]}">${r.q}</span></td>
+      <td>${f(r.x)}</td><td>${f(r.y)}</td><td>${sg(r.dx)}</td><td>${sg(r.dy)}</td>
+      <td>${r.close.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+      <td class="${r.chg >= 0 ? "up" : "dn"}">${sg(r.chg)}</td></tr>`).join("") +
+    `<tr style="cursor:default"><td>SET Index<span class="code">benchmark</span></td><td></td><td></td><td></td><td></td><td></td>
+      <td>${DATA.bench.close[state.day].toLocaleString("en-US", {minimumFractionDigits: 2})}</td>
+      <td class="${DATA.bench.chg[state.day] >= 0 ? "up" : "dn"}">${sg(DATA.bench.chg[state.day])}</td></tr>`;
+  $("tbl").querySelectorAll("tbody tr[data-c]").forEach(tr => tr.addEventListener("click", ev => {
+    const c = tr.dataset.c;
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { state.hidden.has(c) ? state.hidden.delete(c) : state.hidden.add(c); }
+    else state.hl = state.hl === c ? null : c;
+    draw(); table(); }));
+}
+
+function render() {
+  $("dayLabel").textContent = fmtDate(DATA.dates[state.day]);
+  $("prev").disabled = state.day <= 0; $("next").disabled = state.day >= N - 1;
+  draw(); table();
+}
+
+$("asof").textContent = fmtDate(DATA.dates[N - 1]);
+$("built").textContent = DATA.built;
+document.querySelectorAll(".w").forEach(e => e.textContent = DATA.window);
+document.querySelectorAll(".r").forEach(e => e.textContent = DATA.roc);
+// first session that has a full tail available
+const first = DATA.sectors[0].p.findIndex(p => p);
+Object.assign($("day"), {min: first, max: N - 1, value: N - 1});
+$("day").addEventListener("input", e => { state.day = +e.target.value; render(); });
+$("prev").onclick = () => { state.day = Math.max(first, state.day - 1); $("day").value = state.day; render(); };
+$("next").onclick = () => { state.day = Math.min(N - 1, state.day + 1); $("day").value = state.day; render(); };
+for (let i = 1; i <= 10; i++) $("tail").add(new Option(i, i, i === DATA.tail, i === DATA.tail));
+$("tail").onchange = e => { state.tail = +e.target.value; render(); };
+$("all").onchange = e => { state.all = e.target.checked; render(); };
+document.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.k; state.sort = {k, dir: state.sort.k === k ? -state.sort.dir : (k === "n" || k === "q" ? 1 : -1)};
+  table(); }));
+document.addEventListener("keydown", e => { if (e.key === "ArrowLeft") $("prev").click(); if (e.key === "ArrowRight") $("next").click(); });
+render();
+</script>
+</body>
+</html>
