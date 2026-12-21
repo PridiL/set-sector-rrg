@@ -1,13 +1,13 @@
 name: pages
 
-# Weekday 06:00 Bangkok rebuild of the SET sector RRG (previous trading day's close).
-#  - workflow_dispatch: the punctual 06:00 trigger from cron-job.org (GitHub's own cron runs late here)
-#  - schedule: 06:20 Bangkok Mon-Fri fallback; rebuilding the same data again is harmless
+# Weekday 18:00 Bangkok rebuild of the SET sector RRG (that day's close; SET closes 16:30).
+#  - workflow_dispatch: the punctual 18:00 trigger (cron-job.org or Claude Duet; GitHub's own cron runs late here)
+#  - schedule: 18:20 Bangkok Mon-Fri fallback; rebuilding the same data again is harmless
 #  - push: republish after a code/template change
 on:
   workflow_dispatch:
   schedule:
-    - cron: "20 23 * * 0-4"   # 23:20 UTC Sun-Thu = 06:20 Bangkok Mon-Fri
+    - cron: "20 11 * * 1-5"   # 11:20 UTC Mon-Fri = 18:20 Bangkok Mon-Fri
   push:
     branches: [main]
     paths: [build.py, tvfeed.py, template.html, .github/workflows/pages.yml]

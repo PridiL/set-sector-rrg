@@ -8,8 +8,9 @@ RS-Ratio / RS-Momentum (the exact JdK formula is licensed, not published):
     RS-Ratio    = 100 + z-score of RS over WINDOW sessions
     RS-Momentum = 100 + z-score of the ROC-session change of RS-Ratio, over WINDOW
 
-FINISHED SESSIONS ONLY: any bar dated today (Bangkok) is dropped, so a 06:00 run
-plots the previous trading day's close (Friday's on a Monday).
+FINISHED SESSIONS ONLY: the SET closes at 16:30 Bangkok (closing auction ends ~16:40), so
+today's bar is used only from CLOSE_HHMM (17:00) on. The scheduled 18:00 run plots that day's
+close; a run before 17:00 drops today's still-forming bar and plots the previous session.
 
     python build.py [outdir]        # default outdir = _site
 """
@@ -21,6 +22,7 @@ import pandas as pd
 import tvfeed
 
 ICT = timezone(timedelta(hours=7))
+CLOSE_HHMM = "17:00"                     # today's bar counts as final from this Bangkok time
 BENCH = ("SET", "SET Index")
 WINDOW, ROC, HISTORY = 60, 10, 130     # z-score window, momentum span, sessions kept for the date slider
 DEFAULT_TAIL = 2
@@ -81,12 +83,15 @@ def fetch():
                 break
     if f"SET:{BENCH[0]}" in bad:
         raise SystemExit("FATAL: no SET Index bars")
-    today = datetime.now(ICT).date()
+    now = datetime.now(ICT)
+    today = now.date()
+    use_today = now.strftime("%H:%M") >= CLOSE_HHMM
+    log(f"Bangkok {now:%Y-%m-%d %H:%M}: {'using' if use_today else 'dropping'} today's bar")
     closes = {}
     for s, v in got.items():
         if isinstance(v, str):
             continue
-        v = v[v.index.date < today]                 # finished sessions only
+        v = v[v.index.date <= today] if use_today else v[v.index.date < today]   # finished sessions only
         closes[s.split(":")[1]] = v["close"].astype(float)
     return pd.DataFrame(closes).sort_index(), bad
 
