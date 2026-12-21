@@ -48,6 +48,18 @@
   .pill { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 12px; font-weight: 600; color: var(--pilltext); }
   .up { color: var(--lead); } .dn { color: var(--lag); }
   .code { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .picker { margin: 0 0 10px; padding: 8px 14px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .picker summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 2px 0; }
+  .picker summary b { color: var(--text); font-weight: 600; }
+  .picker .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 6px; }
+  .picker .acts button { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px;
+                         padding: 3px 10px; cursor: pointer; font-size: 12.5px; }
+  .picker h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .picker .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 14px; }
+  .picker label { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; padding: 2px 0; white-space: nowrap; }
+  .picker label .sq { width: 9px; height: 9px; flex: none; border-radius: 2px; }
+  .picker label.na { opacity: .45; }
+  .picker input { margin: 0; accent-color: #6b7280; }
   .notes { color: var(--muted); font-size: 12.5px; margin-top: 18px; max-width: 900px; }
   .notes p { margin: 6px 0; }
 </style>
@@ -66,11 +78,20 @@
       <span class="date" id="dayLabel"></span></label>
     <label>Tail
       <select id="tail"></select> sessions</label>
-    <label><input type="checkbox" id="all"> All SET sectors (+10)</label>
     <label>Background
       <select id="theme"><option value="dark">Black</option><option value="light">White</option></select></label>
     <button id="png" class="save" title="Download the chart as a PNG image">Save as PNG</button>
   </div>
+
+  <details class="picker" id="picker" open>
+    <summary>Sectors &middot; <b id="pickCount"></b> shown &middot; tick on / off to choose what the graph shows</summary>
+    <div class="acts">
+      <button data-act="all">Select all</button><button data-act="none">Clear all</button>
+      <button data-act="main">Default 17 (Bloomberg set)</button>
+    </div>
+    <h4>Bloomberg set</h4><div class="grid" id="pickMain"></div>
+    <h4>Other SET sectors</h4><div class="grid" id="pickOther"></div>
+  </details>
 
   <div class="chart"><svg id="rrg" viewBox="0 0 1260 740" role="img" aria-label="Relative Rotation Graph of SET sectors"></svg></div>
   <div class="tip" id="tip"></div>
@@ -118,7 +139,10 @@ const QORD = {Improving:1, Leading:2, Weakening:3, Lagging:4};
 const $ = id => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
 const N = DATA.dates.length;
-const state = {day: N - 1, tail: DATA.tail, all: false, hidden: new Set(), hl: null, sort: {k: "q", dir: 1}};
+const MAIN = DATA.sectors.filter(s => s.g === "main").map(s => s.c);
+const state = {day: N - 1, tail: DATA.tail, shown: new Set(MAIN), hl: null, sort: {k: "q", dir: 1}};
+try { const v = JSON.parse(localStorage.getItem("rrg-sectors"));
+      if (Array.isArray(v)) state.shown = new Set(v.filter(c => DATA.sectors.some(s => s.c === c))); } catch (e) {}
 
 const quad = (x, y) => x >= 100 ? (y >= 100 ? "Leading" : "Weakening") : (y >= 100 ? "Improving" : "Lagging");
 const fmtDate = s => new Date(s + "T00:00:00").toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric"});
@@ -127,7 +151,7 @@ const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag)
 
 function rows() {
   const d = state.day;
-  return DATA.sectors.filter(s => state.all || s.g === "main").map(s => {
+  return DATA.sectors.filter(s => state.shown.has(s.c)).map(s => {
     const head = s.p[d]; if (!head) return null;
     const tail = []; for (let i = d - state.tail; i <= d; i++) if (i >= 0 && s.p[i]) tail.push(s.p[i]);
     const [x, y] = head, [x0, y0] = tail[0];
@@ -140,7 +164,7 @@ function draw() {
   const W = 1260, H = 740, L = 70, R = 30, T = 40, B = 60;
   svg.setAttribute("font-family", FONT);
   el("rect", {x: 0, y: 0, width: W, height: H, fill: TH.bg}, svg);
-  const all = rows(), vis = all.filter(r => !state.hidden.has(r.c));
+  const vis = rows();
   let xs = [100], ys = [100];
   vis.forEach(r => r.tail.forEach(([a, b]) => { xs.push(a); ys.push(b); }));
   const pad = v => Math.max(...v.map(t => Math.abs(t - 100))) + 0.35;
@@ -231,7 +255,7 @@ function table() {
     return (typeof A === "string" ? A.localeCompare(B) : A - B) * dir; });
   const f = (v, d = 2) => v.toFixed(d), sg = v => (v >= 0 ? "+" : "") + v.toFixed(2);
   $("tbl").querySelector("tbody").innerHTML = rs.map(r =>
-    `<tr data-c="${r.c}" class="${state.hidden.has(r.c) ? "off" : ""} ${state.hl === r.c ? "hl" : ""}">
+    `<tr data-c="${r.c}" class="${state.hl === r.c ? "hl" : ""}">
       <td>${r.n}<span class="code">${r.c}</span></td>
       <td><span class="pill" style="background:${QHEX[r.q]}">${r.q}</span></td>
       <td>${f(r.x)}</td><td>${f(r.y)}</td><td>${sg(r.dx)}</td><td>${sg(r.dy)}</td>
@@ -240,14 +264,38 @@ function table() {
     `<tr style="cursor:default"><td>SET Index<span class="code">benchmark</span></td><td></td><td></td><td></td><td></td><td></td>
       <td>${DATA.bench.close[state.day].toLocaleString("en-US", {minimumFractionDigits: 2})}</td>
       <td class="${DATA.bench.chg[state.day] >= 0 ? "up" : "dn"}">${sg(DATA.bench.chg[state.day])}</td></tr>`;
-  $("tbl").querySelectorAll("tbody tr[data-c]").forEach(tr => tr.addEventListener("click", ev => {
-    const c = tr.dataset.c;
-    if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { state.hidden.has(c) ? state.hidden.delete(c) : state.hidden.add(c); }
-    else state.hl = state.hl === c ? null : c;
-    draw(); table(); }));
+  $("tbl").querySelectorAll("tbody tr[data-c]").forEach(tr => tr.addEventListener("click", () => {
+    const c = tr.dataset.c; state.hl = state.hl === c ? null : c; draw(); table(); }));
+}
+
+function buildPicker() {
+  DATA.sectors.forEach(s => {
+    const lab = document.createElement("label"); lab.dataset.c = s.c; lab.title = `SET:${s.c}`;
+    lab.innerHTML = `<input type="checkbox"><span class="sq"></span><span>${s.n}</span>`;
+    lab.querySelector("input").onchange = e => {
+      e.target.checked ? state.shown.add(s.c) : state.shown.delete(s.c);
+      if (!state.shown.has(state.hl)) state.hl = null;
+      saveShown(); render(); };
+    $(s.g === "main" ? "pickMain" : "pickOther").appendChild(lab);
+  });
+  document.querySelectorAll(".picker .acts button").forEach(b => b.onclick = () => {
+    const a = b.dataset.act;
+    state.shown = new Set(a === "all" ? DATA.sectors.map(s => s.c) : a === "main" ? MAIN : []);
+    state.hl = null; saveShown(); render(); });
+}
+function saveShown() { try { localStorage.setItem("rrg-sectors", JSON.stringify([...state.shown])); } catch (e) {} }
+function updatePicker() {
+  document.querySelectorAll(".picker label[data-c]").forEach(lab => {
+    const s = DATA.sectors.find(x => x.c === lab.dataset.c), p = s.p[state.day];
+    lab.querySelector("input").checked = state.shown.has(s.c);
+    lab.querySelector(".sq").style.background = p ? QHEX[quad(p[0], p[1])] : "transparent";
+    lab.classList.toggle("na", !p);
+  });
+  $("pickCount").textContent = `${state.shown.size} of ${DATA.sectors.length}`;
 }
 
 function render() {
+  updatePicker();
   $("dayLabel").textContent = fmtDate(DATA.dates[state.day]);
   $("prev").disabled = state.day <= 0; $("next").disabled = state.day >= N - 1;
   draw(); table();
@@ -265,7 +313,7 @@ $("prev").onclick = () => { state.day = Math.max(first, state.day - 1); $("day")
 $("next").onclick = () => { state.day = Math.min(N - 1, state.day + 1); $("day").value = state.day; render(); };
 for (let i = 1; i <= 10; i++) $("tail").add(new Option(i, i, i === DATA.tail, i === DATA.tail));
 $("tail").onchange = e => { state.tail = +e.target.value; render(); };
-$("all").onchange = e => { state.all = e.target.checked; render(); };
+buildPicker();
 document.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
   const k = th.dataset.k; state.sort = {k, dir: state.sort.k === k ? -state.sort.dir : (k === "n" || k === "q" ? 1 : -1)};
   table(); }));
