@@ -1,7 +1,7 @@
 name: pages
 
 # Weekday 18:00 Bangkok rebuild of the SET sector RRG (that day's close; SET closes 16:30).
-#  - workflow_dispatch: the punctual 18:00 trigger (cron-job.org or Claude Duet; GitHub's own cron runs late here)
+#  - workflow_dispatch: the punctual 18:00 trigger (external scheduler; GitHub's own cron runs late here)
 #  - schedule: 18:20 Bangkok Mon-Fri fallback; rebuilding the same data again is harmless
 #  - push: republish after a code/template change
 on:
