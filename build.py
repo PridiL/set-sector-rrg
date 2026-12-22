@@ -1,12 +1,14 @@
 """SET sector Relative Rotation Graph, daily, from TradingView.
 
 Each SET sector index (SET:AGRI, SET:BANK, ...) is scored against the SET Index
-(SET:SET) on daily closes. Method = the usual z-score replication of JdK
-RS-Ratio / RS-Momentum (the exact JdK formula is licensed, not published):
+(SET:SET) on daily closes:
 
-    RS          = 100 * sector / SET
-    RS-Ratio    = 100 + z-score of RS over WINDOW sessions
-    RS-Momentum = 100 + z-score of the ROC-session change of RS-Ratio, over WINDOW
+    RS          = sector / SET
+    RS-Ratio    = 100 * SMA(RS, FAST) / SMA(RS, SLOW)          FAST 10, SLOW 30
+    RS-Momentum = 100 * RS-Ratio / SMA(RS-Ratio, MOM)          MOM 9
+
+Derived 2026-12-22 from two consecutive Bloomberg RRG screenshots (18 and 21 Dec 2026): all 19
+sectors agree on both axes to about 0.01, the reading precision of the pictures.
 
 FINISHED SESSIONS ONLY: the SET closes at 16:30 Bangkok (closing auction ends ~16:40), so
 today's bar is used only from CLOSE_HHMM (17:00) on. The scheduled 18:00 run plots that day's
@@ -24,10 +26,11 @@ import tvfeed
 ICT = timezone(timedelta(hours=7))
 CLOSE_HHMM = "17:00"                     # today's bar counts as final from this Bangkok time
 BENCH = ("SET", "SET Index")
-WINDOW, ROC, HISTORY = 60, 10, 130     # z-score window, momentum span, sessions kept for the date slider
-DEFAULT_TAIL = 2
+FAST, SLOW, MOM = 10, 30, 9            # moving averages, sessions (see the docstring)
+HISTORY = 130                          # sessions kept for the date slider
+DEFAULT_TAIL = 1                       # earlier sessions drawn behind the head; Bloomberg's "2" = head + 1
 
-# code, name as shown, group. "main" = the 17 sectors on the user's Bloomberg chart.
+# code, name as shown, group. "main" = the 19 sectors on the Bloomberg chart.
 SECTORS = [
     ("PETRO", "Petrochemicals & Chemicals", "main"),
     ("AGRI", "Agribusiness", "main"),
@@ -46,9 +49,9 @@ SECTORS = [
     ("BANK", "Banking", "main"),
     ("HELTH", "Health Care Services", "main"),
     ("COMM", "Commerce", "main"),
-    ("PROP", "Property Development", "other"),
+    ("PROP", "Property Development", "main"),
     ("PF_REIT", "Property Fund & REITs", "other"),
-    ("MEDIA", "Media & Publishing", "other"),
+    ("MEDIA", "Media & Publishing", "main"),
     ("PROF", "Professional Services", "other"),
     ("FASHION", "Fashion", "other"),
     ("HOME", "Home & Office Products", "other"),
@@ -63,8 +66,10 @@ def log(m):
     print(m, flush=True)
 
 
-def zscore(s):
-    return 100 + (s - s.rolling(WINDOW).mean()) / s.rolling(WINDOW).std()
+def rrg(rs):
+    """RS-Ratio and RS-Momentum of a relative-strength series."""
+    ratio = 100 * rs.rolling(FAST).mean() / rs.rolling(SLOW).mean()
+    return ratio, 100 * ratio / ratio.rolling(MOM).mean()
 
 
 def fetch():
@@ -116,8 +121,7 @@ def build():
             continue
         s = s.ffill()
         rs = 100 * s / bench
-        ratio = zscore(rs)
-        mom = zscore(ratio.diff(ROC))
+        ratio, mom = rrg(rs)
         r, m = ratio.iloc[-HISTORY:], mom.iloc[-HISTORY:]
         pts = [[round(float(a), 3), round(float(b), 3)] if math.isfinite(a) and math.isfinite(b) else None
                for a, b in zip(r, m)]
@@ -130,7 +134,7 @@ def build():
     bchg = [round((float(bench.iloc[i]) / float(bench.iloc[i - 1]) - 1) * 100, 2) for i in range(-HISTORY, 0)]
     data = dict(dates=dates, bench=dict(c=BENCH[0], n=BENCH[1],
                                         close=[round(float(v), 2) for v in bench.iloc[-HISTORY:]], chg=bchg),
-                sectors=out, window=WINDOW, roc=ROC, tail=DEFAULT_TAIL,
+                sectors=out, fast=FAST, slow=SLOW, mom=MOM, tail=DEFAULT_TAIL,
                 built=datetime.now(ICT).strftime("%Y-%m-%d %H:%M"), missing=bad)
     return data
 

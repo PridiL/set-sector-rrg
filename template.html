@@ -76,7 +76,7 @@
       <input type="range" id="day">
       <button id="next" title="Next session">&#8250;</button>
       <span class="date" id="dayLabel"></span></label>
-    <label>Tail
+    <label title="Points drawn per sector: the latest close plus earlier sessions">Trail
       <select id="tail"></select> sessions</label>
     <label>Background
       <select id="theme"><option value="dark">Black</option><option value="light">White</option></select></label>
@@ -87,7 +87,7 @@
     <summary>Sectors &middot; <b id="pickCount"></b> shown &middot; tick on / off to choose what the graph shows</summary>
     <div class="acts">
       <button data-act="all">Select all</button><button data-act="none">Clear all</button>
-      <button data-act="main">Default 17 (Bloomberg set)</button>
+      <button data-act="main">Default 19 (Bloomberg set)</button>
     </div>
     <h4>Bloomberg set</h4><div class="grid" id="pickMain"></div>
     <h4>Other SET sectors</h4><div class="grid" id="pickOther"></div>
@@ -107,11 +107,10 @@
   <div class="notes">
     <p><b>How to read it.</b> Right of 100 = the sector is outperforming the SET Index (RS-Ratio); above 100 = that relative
       trend is gaining strength (RS-Momentum). Sectors usually rotate clockwise: Improving &rarr; Leading &rarr; Weakening &rarr; Lagging.
-      The square is the latest close; the line behind it is the tail (&Delta; columns = change over the tail).</p>
-    <p><b>Method.</b> RS = 100 &times; sector index / SET Index. RS-Ratio = 100 + z-score of RS over <span class="w"></span> sessions;
-      RS-Momentum = 100 + z-score of the <span class="r"></span>-session change in RS-Ratio, over <span class="w"></span> sessions.
-      This is a widely used replication of the JdK indicators (the original formula is proprietary), so positions are close to,
-      but not identical with, Bloomberg's RRG.</p>
+      The square is the latest close; the line behind it is the trail (&Delta; columns = change over the trail).</p>
+    <p><b>Method.</b> RS = 100 &times; sector index / SET Index. RS-Ratio = 100 &times; <span class="p-fast"></span>-session average of RS / <span class="p-slow"></span>-session average of RS.
+      RS-Momentum = 100 &times; RS-Ratio / its <span class="p-mom"></span>-session average (simple averages). Checked against Bloomberg's daily RRG
+      for 18 and 21 Dec 2026: all 19 sectors agree to about 0.01 on both axes.</p>
     <p><b>Data.</b> SET sector indices (SET:AGRI, SET:BANK, &hellip;) and SET:SET, daily closes from TradingView, finished sessions only.
       Rebuilt every weekday at 18:00 Bangkok with that day's closing prices (the SET closes at 16:30). Not investment advice.</p>
   </div>
@@ -303,15 +302,14 @@ function render() {
 
 $("asof").textContent = fmtDate(DATA.dates[N - 1]);
 $("built").textContent = DATA.built;
-document.querySelectorAll(".w").forEach(e => e.textContent = DATA.window);
-document.querySelectorAll(".r").forEach(e => e.textContent = DATA.roc);
+["fast", "slow", "mom"].forEach(k => document.querySelectorAll(".p-" + k).forEach(e => e.textContent = DATA[k]));
 // first session that has a full tail available
 const first = DATA.sectors[0].p.findIndex(p => p);
 Object.assign($("day"), {min: first, max: N - 1, value: N - 1});
 $("day").addEventListener("input", e => { state.day = +e.target.value; render(); });
 $("prev").onclick = () => { state.day = Math.max(first, state.day - 1); $("day").value = state.day; render(); };
 $("next").onclick = () => { state.day = Math.min(N - 1, state.day + 1); $("day").value = state.day; render(); };
-for (let i = 1; i <= 10; i++) $("tail").add(new Option(i, i, i === DATA.tail, i === DATA.tail));
+for (let i = 1; i <= 10; i++) $("tail").add(new Option(i + 1, i, i === DATA.tail, i === DATA.tail));
 $("tail").onchange = e => { state.tail = +e.target.value; render(); };
 buildPicker();
 document.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
@@ -335,10 +333,10 @@ function savePng() {
     g.fillStyle = TH.bg; g.fillRect(0, 0, W, HEAD + H + FOOT);
     g.fillStyle = TH.title; g.font = `600 22px ${FONT}`; g.fillText("SET Sector Relative Rotation Graph", 24, 34);
     g.fillStyle = TH.sub; g.font = `14px ${FONT}`;
-    g.fillText(`Daily · benchmark SET Index · as of ${fmtDate(DATA.dates[state.day])} close · tail ${state.tail} session${state.tail > 1 ? "s" : ""}`, 24, 57);
+    g.fillText(`Daily · benchmark SET Index · as of ${fmtDate(DATA.dates[state.day])} close · trail ${state.tail + 1} sessions`, 24, 57);
     g.drawImage(img, 0, HEAD, W, H);
     g.font = `12px ${FONT}`; g.textAlign = "right";
-    g.fillText("Data: TradingView · RS-Ratio / RS-Momentum z-score replication (60/10)", W - 24, HEAD + H + 18);
+    g.fillText("Data: TradingView · RS-Ratio 10/30-day averages, RS-Momentum 9-day", W - 24, HEAD + H + 18);
     cv.toBlob(b => {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(b); a.download = `SET_Sector_RRG_${DATA.dates[state.day]}_${$("theme").value === "light" ? "white" : "black"}.png`;
