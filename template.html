@@ -38,10 +38,18 @@
   .tip { position: fixed; pointer-events: none; background: var(--tipbg); border: 1px solid var(--tipline); color: var(--text); border-radius: 6px;
          padding: 7px 10px; font-size: 12.5px; display: none; z-index: 9; white-space: nowrap; }
   .tip b { font-size: 13px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tblhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 6px; }
+  .tblhead span { color: var(--muted); font-size: 13px; }
+  .tblhead b { color: var(--text); font-weight: 600; }
+  .tblhead button { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px;
+                    padding: 4px 12px; cursor: pointer; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: right; }
   th { color: var(--muted); font-weight: 500; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--bg); }
   th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { width: 11.5%; white-space: nowrap; }
+  th:first-child { width: 1%; } td:first-child { white-space: nowrap; padding-right: 20px; }
+  @media (max-width: 760px) { .tblwrap { overflow-x: auto; } td:first-child { white-space: normal; min-width: 130px; } }
   tbody tr { cursor: pointer; }
   tbody tr:hover, tbody tr.hl { background: var(--rowhl); }
   tr.off td { opacity: .35; }
@@ -96,18 +104,23 @@
   <div class="chart"><svg id="rrg" viewBox="0 0 1260 740" role="img" aria-label="Relative Rotation Graph of SET sectors"></svg></div>
   <div class="tip" id="tip"></div>
 
-  <table id="tbl">
+  <div class="tblhead"><span>Closing prices of <b id="tblDate"></b></span>
+    <button id="pngTbl" title="Download the table as a PNG image">Save table as PNG</button></div>
+  <div class="tblwrap"><table id="tbl">
     <thead><tr>
       <th data-k="n">Sector</th><th data-k="q">Quadrant</th><th data-k="x">RS-Ratio</th><th data-k="y">RS-Momentum</th>
-      <th data-k="dx">&Delta; Ratio</th><th data-k="dy">&Delta; Mom</th><th data-k="close">Close</th><th data-k="chg">1D %</th>
+      <th data-k="close">Close</th><th data-k="chg">1D %</th>
+      <th data-k="w1" title="Change from the close 7 days earlier">1W %</th>
+      <th data-k="m1" title="Change from the close one calendar month earlier">1M %</th>
     </tr></thead>
     <tbody></tbody>
-  </table>
+  </table></div>
 
   <div class="notes">
     <p><b>How to read it.</b> Right of 100 = the sector is outperforming the SET Index (RS-Ratio); above 100 = that relative
       trend is gaining strength (RS-Momentum). Sectors usually rotate clockwise: Improving &rarr; Leading &rarr; Weakening &rarr; Lagging.
-      The square is the latest close; the line behind it is the trail (&Delta; columns = change over the trail).</p>
+      The square is the latest close; the line behind it is the trail.
+      1W % and 1M % compare the close with the one 7 days and one calendar month earlier (or the last close before that date if the market was shut).</p>
     <p><b>Method.</b> RS = 100 &times; sector index / SET Index. RS-Ratio = 100 &times; <span class="p-fast"></span>-session average of RS / <span class="p-slow"></span>-session average of RS.
       RS-Momentum = 100 &times; RS-Ratio / its <span class="p-mom"></span>-session average (simple averages). Checked against Bloomberg's daily RRG
       for 18 and 21 Dec 2026: all 19 sectors agree to about 0.01 on both axes.</p>
@@ -153,8 +166,8 @@ function rows() {
   return DATA.sectors.filter(s => state.shown.has(s.c)).map(s => {
     const head = s.p[d]; if (!head) return null;
     const tail = []; for (let i = d - state.tail; i <= d; i++) if (i >= 0 && s.p[i]) tail.push(s.p[i]);
-    const [x, y] = head, [x0, y0] = tail[0];
-    return {s, c: s.c, n: s.n, x, y, q: quad(x, y), tail, dx: x - x0, dy: y - y0, close: s.close[d], chg: s.chg[d]};
+    const [x, y] = head;
+    return {s, c: s.c, n: s.n, x, y, q: quad(x, y), tail, close: s.close[d], chg: s.chg[d], w1: s.w1[d], m1: s.m1[d]};
   }).filter(Boolean);
 }
 
@@ -247,22 +260,30 @@ function tip(e, r) {
   t.style.left = x + "px"; t.style.top = (e.clientY + 14) + "px";
 }
 
-function table() {
+const fmtPx = v => v.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const fmtPct = v => v == null ? "–" : (v >= 0 ? "+" : "") + v.toFixed(2);
+function sortedRows() {
   const {k, dir} = state.sort;
-  const val = r => k === "q" ? QORD[r.q] * 1000 - r.x : k === "n" ? r.n : r[k];
-  const rs = rows().sort((a, b) => { const A = val(a), B = val(b);
+  const val = r => k === "q" ? QORD[r.q] * 1000 - r.x : k === "n" ? r.n : r[k] ?? -1e9;
+  return rows().sort((a, b) => { const A = val(a), B = val(b);
     return (typeof A === "string" ? A.localeCompare(B) : A - B) * dir; });
-  const f = (v, d = 2) => v.toFixed(d), sg = v => (v >= 0 ? "+" : "") + v.toFixed(2);
+}
+function benchRow() {
+  const b = DATA.bench, d = state.day;
+  return {close: b.close[d], chg: b.chg[d], w1: b.w1[d], m1: b.m1[d]};
+}
+
+function table() {
+  const rs = sortedRows(), bench = benchRow();
+  const pc = v => `<td class="${v == null ? "" : v >= 0 ? "up" : "dn"}">${fmtPct(v)}</td>`;
+  const nums = r => `<td>${fmtPx(r.close)}</td>${pc(r.chg)}${pc(r.w1)}${pc(r.m1)}`;
+  $("tblDate").textContent = fmtDate(DATA.dates[state.day]);
   $("tbl").querySelector("tbody").innerHTML = rs.map(r =>
     `<tr data-c="${r.c}" class="${state.hl === r.c ? "hl" : ""}">
       <td>${r.n}<span class="code">${r.c}</span></td>
       <td><span class="pill" style="background:${QHEX[r.q]}">${r.q}</span></td>
-      <td>${f(r.x)}</td><td>${f(r.y)}</td><td>${sg(r.dx)}</td><td>${sg(r.dy)}</td>
-      <td>${r.close.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
-      <td class="${r.chg >= 0 ? "up" : "dn"}">${sg(r.chg)}</td></tr>`).join("") +
-    `<tr style="cursor:default"><td>SET Index<span class="code">benchmark</span></td><td></td><td></td><td></td><td></td><td></td>
-      <td>${DATA.bench.close[state.day].toLocaleString("en-US", {minimumFractionDigits: 2})}</td>
-      <td class="${DATA.bench.chg[state.day] >= 0 ? "up" : "dn"}">${sg(DATA.bench.chg[state.day])}</td></tr>`;
+      <td>${r.x.toFixed(2)}</td><td>${r.y.toFixed(2)}</td>${nums(r)}</tr>`).join("") +
+    `<tr style="cursor:default"><td>SET Index<span class="code">benchmark</span></td><td></td><td></td><td></td>${nums(bench)}</tr>`;
   $("tbl").querySelectorAll("tbody tr[data-c]").forEach(tr => tr.addEventListener("click", () => {
     const c = tr.dataset.c; state.hl = state.hl === c ? null : c; draw(); table(); }));
 }
@@ -323,6 +344,60 @@ function setTheme(t) {
 }
 $("theme").onchange = e => { setTheme(e.target.value); render(); };
 
+function download(cv, name) {
+  cv.toBlob(b => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = `${name}_${DATA.dates[state.day]}_${$("theme").value === "light" ? "white" : "black"}.png`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, "image/png");
+}
+
+// the table as shown: same sectors, order, date and background
+function tableCanvas() {
+  const rs = sortedRows(), bench = benchRow(), S = 2, ROW = 30, HEAD = 76, PAD = 24, FOOT = 34;
+  const cv = document.createElement("canvas"), g = cv.getContext("2d");
+  g.font = `14px ${FONT}`;
+  const nameW = Math.max(...rs.map(r => g.measureText(r.n).width + 8 * r.c.length + 14), 150);
+  const cols = [["Quadrant", 120], ["RS-Ratio", 90], ["RS-Momentum", 120], ["Close", 100], ["1D %", 80], ["1W %", 80], ["1M %", 80]];
+  const left = PAD + nameW + 16, W = Math.ceil(left + cols.reduce((a, c) => a + c[1], 0) + PAD);
+  const H = HEAD + ROW * (rs.length + 2) + FOOT;
+  cv.width = W * S; cv.height = H * S; g.scale(S, S);
+  const put = (t, x, y, col, font, al = "left") => { g.fillStyle = col; g.font = `${font} ${FONT}`; g.textAlign = al; g.fillText(t, x, y); };
+  const rule = (y, c) => { g.fillStyle = c; g.fillRect(PAD - 8, y, W - 2 * PAD + 16, 1); };
+  const right = i => left + cols.slice(0, i + 1).reduce((a, c) => a + c[1], 0);   // right edge of column i
+  g.fillStyle = TH.bg; g.fillRect(0, 0, W, H);
+  put("SET Sector Relative Rotation", PAD, 34, TH.title, "600 22px");
+  put(`Daily · benchmark SET Index · as of ${fmtDate(DATA.dates[state.day])} close`, PAD, 57, TH.sub, "14px");
+  let y = HEAD;
+  put("Sector", PAD, y + 20, TH.sub, "600 13px");
+  put(cols[0][0], left, y + 20, TH.sub, "600 13px");
+  for (let i = 1; i < cols.length; i++) put(cols[i][0], right(i), y + 20, TH.sub, "600 13px", "right");
+  rule(y + ROW - 1, TH.axis);
+  const line = (name, code, r) => {
+    y += ROW;
+    put(name, PAD, y + 20, TH.title, "14px");
+    const cx = PAD + g.measureText(name).width + 7;
+    put(code, cx, y + 20, TH.sub, "12px");
+    if (r.q) {
+      g.font = `600 12px ${FONT}`; const pw = g.measureText(r.q).width + 16;
+      g.fillStyle = QHEX[r.q]; g.beginPath(); g.roundRect(left, y + 6, pw, 18, 9); g.fill();
+      put(r.q, left + 8, y + 19, TH.edge, "600 12px");
+      put(r.x.toFixed(2), right(1), y + 20, TH.title, "14px", "right");
+      put(r.y.toFixed(2), right(2), y + 20, TH.title, "14px", "right");
+    }
+    put(fmtPx(r.close), right(3), y + 20, TH.title, "14px", "right");
+    [r.chg, r.w1, r.m1].forEach((v, i) =>
+      put(fmtPct(v), right(4 + i), y + 20, v == null ? TH.sub : v >= 0 ? QHEX.Leading : QHEX.Lagging, "14px", "right"));
+    rule(y + ROW - 1, TH.grid);
+  };
+  rs.forEach(r => line(r.n, r.c, r));
+  line("SET Index", "benchmark", bench);
+  put("Data: TradingView", W - PAD, H - 12, TH.sub, "12px", "right");
+  return cv;
+}
+$("pngTbl").onclick = () => download(tableCanvas(), "SET_Sector_Table");
+
 function savePng() {
   const svg = $("rrg").cloneNode(true), W = 1260, H = 740, HEAD = 70, FOOT = 26, S = 2;
   svg.setAttribute("xmlns", NS); svg.setAttribute("width", W); svg.setAttribute("height", H);
@@ -337,11 +412,7 @@ function savePng() {
     g.drawImage(img, 0, HEAD, W, H);
     g.font = `12px ${FONT}`; g.textAlign = "right";
     g.fillText("Data: TradingView · RS-Ratio 10/30-day averages, RS-Momentum 9-day", W - 24, HEAD + H + 18);
-    cv.toBlob(b => {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(b); a.download = `SET_Sector_RRG_${DATA.dates[state.day]}_${$("theme").value === "light" ? "white" : "black"}.png`;
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    }, "image/png");
+    download(cv, "SET_Sector_RRG");
   };
   img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
 }

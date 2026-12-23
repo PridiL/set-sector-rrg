@@ -28,6 +28,7 @@ CLOSE_HHMM = "17:00"                     # today's bar counts as final from this
 BENCH = ("SET", "SET Index")
 FAST, SLOW, MOM = 10, 30, 9            # moving averages, sessions (see the docstring)
 HISTORY = 130                          # sessions kept for the date slider
+WEEK, MONTH = pd.DateOffset(days=7), pd.DateOffset(months=1)   # look-back of the 1W % / 1M % columns
 DEFAULT_TAIL = 1                       # earlier sessions drawn behind the head; Bloomberg's "2" = head + 1
 
 # code, name as shown, group. "main" = the 19 sectors on the Bloomberg chart.
@@ -70,6 +71,17 @@ def rrg(rs):
     """RS-Ratio and RS-Momentum of a relative-strength series."""
     ratio = 100 * rs.rolling(FAST).mean() / rs.rolling(SLOW).mean()
     return ratio, 100 * ratio / ratio.rolling(MOM).mean()
+
+
+def pct(s, back):
+    """% change of each of the last HISTORY closes from the close `back` earlier (calendar offset;
+    a non-trading day falls back to the last close before it)."""
+    out = []
+    for d in s.index[-HISTORY:]:
+        old = s.asof(d - back)
+        v = (float(s[d]) / float(old) - 1) * 100
+        out.append(round(v, 2) if math.isfinite(v) else None)
+    return out
 
 
 def fetch():
@@ -127,13 +139,14 @@ def build():
                for a, b in zip(r, m)]
         chg = [round((float(s.iloc[i]) / float(s.iloc[i - 1]) - 1) * 100, 2) for i in range(-HISTORY, 0)]
         out.append(dict(c=code, n=name, g=group, close=[round(float(v), 2) for v in s.iloc[-HISTORY:]],
-                        chg=chg, p=pts))
+                        chg=chg, w1=pct(s, WEEK), m1=pct(s, MONTH), p=pts))
         x, y = pts[-1] or (None, None)
         log(f"{code:8s} close {float(s.iloc[-1]):>10.2f}  ratio {x}  mom {y}")
 
     bchg = [round((float(bench.iloc[i]) / float(bench.iloc[i - 1]) - 1) * 100, 2) for i in range(-HISTORY, 0)]
     data = dict(dates=dates, bench=dict(c=BENCH[0], n=BENCH[1],
-                                        close=[round(float(v), 2) for v in bench.iloc[-HISTORY:]], chg=bchg),
+                                        close=[round(float(v), 2) for v in bench.iloc[-HISTORY:]], chg=bchg,
+                                        w1=pct(bench, WEEK), m1=pct(bench, MONTH)),
                 sectors=out, fast=FAST, slow=SLOW, mom=MOM, tail=DEFAULT_TAIL,
                 built=datetime.now(ICT).strftime("%Y-%m-%d %H:%M"), missing=bad)
     return data
